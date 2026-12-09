@@ -1,0 +1,14 @@
+Population,Missing internet,Missing unadjusted difference,Missing adjusted difference
+B-S-J-Z (China),TRUE,FALSE,FALSE
+Cambodia,FALSE,TRUE,TRUE
+Chinese Taipei,TRUE,FALSE,FALSE
+Costa Rica,FALSE,FALSE,TRUE
+Dushanbe (Tajikistan),TRUE,TRUE,TRUE
+Kosovo,TRUE,FALSE,FALSE
+Kurdistan Region (Iraq),TRUE,TRUE,TRUE
+Mauritius,FALSE,TRUE,TRUE
+Palestinian Authority,TRUE,FALSE,FALSE
+Rwanda,FALSE,TRUE,TRUE
+Ukrainian regions (17 of 27),TRUE,FALSE,FALSE
+Uzbekistan,FALSE,FALSE,TRUE
+Zambia,FALSE,TRUE,TRUE

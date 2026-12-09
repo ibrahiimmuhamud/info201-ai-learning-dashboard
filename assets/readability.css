@@ -1,0 +1,6 @@
+/* Let the scrolling pages use the space their content needs. */
+.dashboard-page:not(#introduction) > .bslib-grid {
+  grid-template-rows: auto !important;
+  grid-auto-rows: auto;
+  align-content: start;
+}

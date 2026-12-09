@@ -1,0 +1,520 @@
+---
+title: "AI Use and Science Scores"
+author: "Mohamed Nasir, Ibrahiim Muhamud, Salah Kassim, Hafid Hassan"
+date: "2026-12-08"
+format:
+  dashboard:
+    output-file: index.html
+    theme: cosmo
+    css: assets/readability.css
+    embed-resources: true
+    code-fold: false
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+# Introduction
+
+## Our topic {height=65%}
+
+::: {.card title="Does using AI more often mean students learn more?"}
+Our project looks at AI use and students' science scores. Students might use AI for an explanation, an example, or help with an assignment. We wanted to see how scores compare between students who use AI often and those who rarely use it. [UNESCO's guidance on AI in education](https://www.unesco.org/en/articles/guidance-generative-ai-education-and-research) discusses keeping students involved in their own learning and making access fair. These concerns are part of why our group chose this topic.
+
+We ask three questions: **How often do daily AI users have higher adjusted science scores than students who never or almost never use AI?** **How is national internet use related to this score difference?** **How does accounting for socioeconomic background change the comparison across internet-use groups?** Each question has its own page and chart.
+:::
+
+::: {.card title="Our datasets"}
+We use [OECD PISA 2025 Table I.B1.4.61](https://stat.link/xmra2f) and [World Bank internet-use data for 2024](https://data.worldbank.org/indicator/IT.NET.USER.ZS), the two sources from our Join Data project. The OECD table gives science scores for students who report different frequencies of using AI “to help me learn.” The World Bank data give the percentage of people using the internet in each country. We join them by country to compare scores across different internet-use levels.
+
+Students and teachers are deciding how to use AI in school, so it is useful to look at actual score comparisons. Our data cover different groups of students at one assessment, rather than following the same students over time. They also leave out students' reasons for using AI and whether they rely on it to finish work. We use public group results to protect students' privacy, and consider differences in resources when discussing the scores.
+:::
+
+## Getting started {height=35%}
+
+::: {.card title="How the two sources fit together"}
+<img src="assets/data-path.svg" alt="OECD science scores and World Bank internet use are joined by country and used to compare AI-use groups." style="width:100%; height:auto;">
+
+The diagram shows the two sources we join. Data Context explains the files and the steps used to prepare them.
+:::
+
+::: {.card title="How to read the charts"}
+Hover over a chart to see its values. Drag on the scatterplot to zoom in and double-click to reset. The grouped bar chart also lets you click a legend label to hide or show a group.
+
+We calculate each score difference as the daily group’s score minus the never-or-almost-never group’s score. Positive values mean the daily group scored higher; negative values mean the never group scored higher. Each observation is one country or economy.
+:::
+
+# Data Context {scrolling=true}
+
+## Our sources {.flow}
+
+::: {.card title="Dataset 1: OECD PISA 2025"}
+The **Organisation for Economic Co-operation and Development (OECD)** collected the [PISA 2025 results](https://www.oecd.org/en/publications/pisa-2025-results-volume-i_73451bc5-en/full-report/results-for-countries-and-economies_33854635.html) through assessments and questionnaires of 15-year-old students. We use [Table I.B1.4.61 in the public workbook](https://stat.link/xmra2f). It contains science-score averages for different frequencies of AI use. Our selected rows cover 91 countries, economies, or regional populations, excluding the OECD average and a blank row. We compare daily-or-almost-daily users with never-or-almost-never users in the “to help me learn” section. These results let us compare participating education systems, but they do not cover every country or age group.
+
+The table provides both unadjusted and adjusted scores. Adjusted scores account for students' socioeconomic status, or social and economic background, using the OECD's regression estimates. Some scores are missing, and students reported their own AI-use frequency. We keep those details in mind when choosing the sample and reading the charts.
+:::
+
+::: {.card title="Dataset 2: World Bank internet use in 2024"}
+The **World Bank** publishes the [Individuals using the Internet indicator](https://data.worldbank.org/indicator/IT.NET.USER.ZS) using data from the **International Telecommunication Union (ITU)**. It [measures people who used the internet in the last three months](https://databank.worldbank.org/metadataglossary/world-development-indicators/series/IT.NET.USER.ZS), as a percentage of the population. Our 2024 download has 266 records, including regional and income-group totals. Removing aggregate and unclassified entries leaves 217 countries and economies, of which 35 have no 2024 value. The estimates come from national reporting and surveys, and their coverage can vary. This gives us useful country context, although it describes the whole population rather than just the students taking PISA.
+
+Internet use is from 2024 and the PISA scores are from 2025. We use the saved files from our earlier project so the dashboard can be rendered without downloading the data again.
+:::
+
+## Loading the files {.flow}
+
+::: {.card title="Load the packages"}
+These packages let us read the files, prepare the data, and make the charts. Plotly adds hover and zoom to the ggplots.
+
+```{r}
+library(readr)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(plotly)
+library(knitr)
+```
+:::
+
+::: {.card title="Read the two datasets"}
+The OECD CSV contains the learning-purpose scores selected in our Join Data project, with one row per population. We use it here to avoid repeating the long spreadsheet import. The original workbook and `prepare_oecd.R` are included to recreate the CSV.
+
+We remove World Bank aggregate rows so regional totals do not count as extra countries. We keep missing values during the join so we can check which places have internet data.
+
+```{r}
+pisa <- read_csv("data/pisa_learning_scores.csv")
+
+internet <- read_csv("data/world_bank_internet_2024.csv") |>
+  filter(!is.na(region), region != "Aggregates") |>
+  select(country, iso3c, year, IT.NET.USER.ZS)
+```
+:::
+
+## Joining the data {.flow}
+
+::: {.card title="Make the country names match"}
+Six places have different names in the two sources. We change the matching names and remove a trailing star so the join can find them. `country_raw` keeps the original OECD label and any star marking a source caution. Regional populations are left unmatched when their boundaries do not match a whole country.
+
+```{r}
+pisa <- pisa |>
+  mutate(country_match = sub("[*]$", "", country_raw)) |>
+  mutate(country_match = case_when(
+    country_match == "Hong Kong (China)" ~ "Hong Kong SAR, China",
+    country_match == "Korea" ~ "Korea, Rep.",
+    country_match == "Kyrgyzstan" ~ "Kyrgyz Republic",
+    country_match == "Macao (China)" ~ "Macao SAR, China",
+    country_match == "Palestinian Authority" ~ "West Bank and Gaza",
+    country_match == "Türkiye" ~ "Turkiye",
+    TRUE ~ country_match
+  ))
+```
+:::
+
+::: {.card title="Join by country name"}
+A left join keeps all OECD rows and adds World Bank values where the names match. This allows us to count missing matches before choosing the analysis sample. Each matching name appears only once in either input.
+
+```{r}
+joined <- left_join(pisa, internet,
+  by = c("country_match" = "country"))
+```
+
+We count the rows and matches to check that the join worked and see how much internet data are available.
+
+```{r}
+join_check <- joined |>
+  summarize(
+    OECD_populations = n(),
+    matched_codes = sum(!is.na(iso3c)),
+    internet_values = sum(!is.na(IT.NET.USER.ZS))
+  )
+kable(join_check)
+```
+
+The join keeps `r nrow(joined)` OECD populations, with `r sum(!is.na(joined$iso3c))` country-code matches and `r sum(!is.na(joined$IT.NET.USER.ZS))` internet values. Five populations are unmatched: B-S-J-Z (China), Dushanbe (Tajikistan), Kurdistan Region (Iraq), Chinese Taipei, and Ukrainian regions (17 of 27). Kosovo and the Palestinian Authority match a code but have no internet value in this file.
+:::
+
+## Preparing the comparisons {.flow}
+
+::: {.card title="Calculate the score differences"}
+We calculate daily-minus-never differences to make the comparisons easier to read. We keep the unadjusted and adjusted versions because Question 3 compares them.
+
+```{r}
+joined <- joined |>
+  mutate(
+    internet_percent = IT.NET.USER.ZS,
+    score_difference = science_daily - science_never,
+    adjusted_difference = science_daily_adjusted - science_never_adjusted
+  )
+```
+:::
+
+::: {.card title="Label the comparisons"}
+We use `case_when()` as our **conditional transformation**. It labels which student group has the higher adjusted score for Question 1 and creates internet-use categories for Question 3. The 60% and 85% cutoffs are the same choices used in our earlier project.
+
+The categories let us compare a few group averages side by side. An alternative is to use the original internet percentage without grouping it, as we do in Question 2. Missing internet values stay `NA` instead of entering the lowest category.
+
+```{r}
+joined <- joined |>
+  mutate(
+    score_comparison = case_when(
+      is.na(adjusted_difference) ~ "Not available",
+      adjusted_difference > 0 ~ "Daily group higher",
+      adjusted_difference < 0 ~ "Never group higher",
+      TRUE ~ "Equal estimates"
+    ),
+    internet_group = case_when(
+      is.na(internet_percent) ~ NA_character_,
+      internet_percent < 60 ~ "Below 60%",
+      internet_percent < 85 ~ "60% to below 85%",
+      TRUE ~ "85% or more"
+    )
+  )
+```
+:::
+
+::: {.card title="Keep the same sample for all three questions"}
+We keep rows with internet use and both score differences so all three questions use the same sample. Rows with missing values remain in `joined` but are left out of `analysis`. We do not fill in scores that the sources did not provide.
+
+```{r}
+analysis <- joined |>
+  filter(!is.na(internet_percent),
+         !is.na(score_difference),
+         !is.na(adjusted_difference))
+```
+
+The analysis contains `r nrow(analysis)` countries and economies, leaving out `r nrow(joined) - nrow(analysis)` of the 91 original populations. Eight lack an adjusted score difference and seven lack an internet value. Two have both problems, so 13 rows are excluded in total.
+:::
+
+::: {.card title="Which populations were left out?"}
+We list the excluded populations in alphabetical order so readers can check which measurements are missing.
+
+```{r}
+excluded <- joined |>
+  filter(is.na(internet_percent) | is.na(score_difference) |
+           is.na(adjusted_difference)) |>
+  transmute(Population = country_raw,
+    `Missing internet` = is.na(internet_percent),
+    `Missing unadjusted difference` = is.na(score_difference),
+    `Missing adjusted difference` = is.na(adjusted_difference)) |>
+  arrange(Population)
+kable(excluded)
+```
+:::
+
+## Definitions {.flow}
+
+::: {.card title="Main columns"}
+| Column | Meaning |
+|---|---|
+| `country_raw` | The original OECD country, economy, or regional label. |
+| `country_match`, `iso3c` | The name used for matching and the World Bank country code. |
+| `science_never`, `science_daily` | Mean science scores for never-or-almost-never users and daily-or-almost-daily users. |
+| `science_never_adjusted`, `science_daily_adjusted` | Predicted scores after accounting for socioeconomic status. |
+| Other `science_` columns in the CSV | Yearly, monthly, and weekly group means from the same learning-purpose section. |
+| Columns ending in `_se` | The published standard error of the corresponding score estimate. |
+| `year`, `internet_percent` | Internet observation year (2024) and internet users as a percentage of the whole population. |
+| `score_difference`, `adjusted_difference` | Daily minus never science scores, before and after adjustment. |
+| `score_comparison`, `internet_group` | Our labels for the direction of the difference and level of national internet use. |
+
+The CSV also keeps the published standard errors. We compare the reported averages here and do not run significance tests. We do not combine the five frequency groups into a country score because the file does not provide the student weights needed for that calculation.
+:::
+
+# Question 1 {scrolling=true}
+
+## The question {.flow}
+
+::: {.card title="How often does the daily group have the higher adjusted score?"}
+The daily group has a higher adjusted score in `r sum(analysis$adjusted_difference > 0)` of the `r nrow(analysis)` countries and economies, or `r round(mean(analysis$adjusted_difference > 0) * 100, 1)`%. The bar chart compares this count with the number where the never group scores higher.
+
+This follows AH-7’s suggestion to compare scores for AI users and non-users. We keep the survey wording “never or almost never” in our explanation of the groups.
+:::
+
+::: {.card title="What each bar means"}
+Each country or economy counts once. Blue shows where the daily group has the higher adjusted score, and orange shows where the never group has the higher score. The bars count places, so they do not show the size of each score difference.
+:::
+
+## Make the chart {.flow}
+
+::: {.card title="Code: count the two groups" width=40%}
+We count the comparison labels, calculate percentages, and sort the larger count first. This gives us the values for the bars and the summary table.
+
+```{r}
+score_counts <- analysis |>
+  count(score_comparison, name = "countries") |>
+  mutate(percent = round(countries / sum(countries) * 100, 1)) |>
+  arrange(desc(countries))
+```
+
+We plot the counts so the two groups are easy to compare.
+
+```{r}
+plot1 <- ggplot(score_counts,
+  aes(x = score_comparison, y = countries, fill = score_comparison)) +
+  geom_col(show.legend = FALSE) +
+  scale_fill_manual(values = c("#24638c", "#b45f2c")) +
+  labs(x = "Group with the higher adjusted score",
+       y = "Number of countries and economies") +
+  theme_minimal()
+```
+:::
+
+::: {.card title="Comparing daily and never AI users" width=60%}
+Hover over a bar to see its count.
+
+```{r}
+#| fig-height: 4.5
+ggplotly(plot1, tooltip = c("x", "y"))
+```
+:::
+
+## What we found {.flow}
+
+::: {.card title="48 daily-group scores higher, 30 never-group scores higher"}
+```{r}
+kable(score_counts,
+  col.names = c("Higher-scoring group", "Countries/economies", "Percent"))
+```
+
+The never group has the higher adjusted score in `r sum(analysis$adjusted_difference < 0)` populations, or `r round(mean(analysis$adjusted_difference < 0) * 100, 1)`%. No estimates are exactly equal. The daily group is higher in more places, but the comparison goes both ways.
+:::
+
+::: {.card title="Check the larger OECD sample"}
+There are `r sum(!is.na(joined$adjusted_difference))` OECD populations with adjusted scores, including places without internet data. In that larger sample, the daily group scores higher in `r sum(joined$adjusted_difference > 0, na.rm = TRUE)` places, or `r round(mean(joined$adjusted_difference > 0, na.rm = TRUE) * 100, 1)`%.
+
+The percentage is close to the result for our 78-place sample. Requiring the World Bank data changes the coverage more than it changes this particular result.
+:::
+
+# Question 2 {scrolling=true}
+
+## The question {.flow}
+
+::: {.card title="Is internet use related to the adjusted score difference?"}
+The scatterplot puts national internet use beside the adjusted score difference. The points do not form a clear upward or downward pattern. At high internet-use levels, some countries have higher daily-group scores and others have higher never-group scores.
+
+Each point is one country or economy. Plotting the original percentages lets us compare places with similar internet use.
+:::
+
+::: {.card title="How to read the scatterplot"}
+Above the dashed zero line, the daily group scores higher. Below it, the never group scores higher. Hover to see the country and its values.
+:::
+
+## Make the chart {.flow}
+
+::: {.card title="Code: plot the countries separately" width=40%}
+We plot every complete row so the differences between countries remain visible. Country names appear on hover to keep the chart readable.
+
+```{r}
+plot2 <- ggplot(analysis,
+  aes(x = internet_percent, y = adjusted_difference,
+      label = country_raw)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50") +
+  geom_point(color = "#24638c", alpha = 0.8) +
+  labs(x = "Internet users in 2024 (% of population)",
+       y = "Adjusted score difference (points)") +
+  theme_minimal()
+```
+:::
+
+::: {.card title="Internet use and the science-score difference" width=60%}
+Hover over the highest and lowest points to find the largest differences.
+
+```{r}
+#| fig-height: 4.5
+ggplotly(plot2, tooltip = c("label", "x", "y"))
+```
+:::
+
+## What we found {.flow}
+
+::: {.card title="Countries with similar internet use"}
+Finland has the lowest adjusted difference in the sample, at `r round(analysis$adjusted_difference[analysis$country_raw == "Finland"], 1)` points. Thailand has the highest, at `r round(analysis$adjusted_difference[analysis$country_raw == "Thailand"], 1)` points. Many other countries have similar internet-use percentages but quite different score differences.
+
+This suggests that internet use is not enough to describe the score pattern. Information about the students and their schools would help explain why the comparisons differ.
+:::
+
+::: {.card title="Coverage at lower internet-use levels"}
+Kenya is the only complete country below 60% internet use. Most of our observations are from places with higher internet use, so we have little information about the lower end of the chart.
+
+The World Bank measure covers the whole population. It does not tell us whether the students in either PISA group had reliable internet at home or school.
+:::
+
+# Question 3 {scrolling=true}
+
+## The question {.flow}
+
+::: {.card title="How does adjustment change the comparison?"}
+The average daily-minus-never difference falls from `r round(mean(analysis$score_difference), 1)` to `r round(mean(analysis$adjusted_difference), 1)` points after accounting for socioeconomic background. We compare the two versions within each internet-use group to see where this change appears.
+
+Both bars in a category use the same countries. The difference between them comes from using adjusted scores rather than unadjusted scores.
+:::
+
+::: {.card title="Countries in each category"}
+The lower, middle, and higher internet-use groups contain 1, 17, and 60 countries or economies. The first group is Kenya alone.
+
+We give each country equal weight when calculating these averages. They describe the countries in each category, rather than all students worldwide.
+:::
+
+## Make the chart {.flow}
+
+::: {.card title="Code: compare before and after adjustment" width=40%}
+We calculate each category’s average score difference and keep the country count beside it. The category order runs from lower to higher internet use.
+
+```{r}
+group_scores <- analysis |>
+  mutate(internet_group = factor(internet_group,
+    levels = c("Below 60%", "60% to below 85%", "85% or more"))) |>
+  group_by(internet_group) |>
+  summarize(countries = n(),
+    Unadjusted = mean(score_difference),
+    Adjusted = mean(adjusted_difference), .groups = "drop")
+```
+
+`pivot_longer()` puts the two averages into one value column, giving the chart one row for each bar.
+
+```{r}
+group_long <- group_scores |>
+  pivot_longer(c(Unadjusted, Adjusted),
+    names_to = "score_type", values_to = "difference")
+```
+
+We place the bars side by side to show how the average changes after adjustment.
+
+```{r}
+plot3 <- ggplot(group_long,
+  aes(x = internet_group, y = difference, fill = score_type)) +
+  geom_hline(yintercept = 0, color = "grey50") +
+  geom_col(position = "dodge") +
+  scale_fill_manual(values = c("#24638c", "#b45f2c")) +
+  scale_x_discrete(labels = c("Below 60%", "60% to <85%", "85%+")) +
+  labs(x = "Internet users in 2024 (%)",
+       y = "Average score difference (points)", fill = "Score type") +
+  theme_minimal() +
+  theme(legend.position = "top")
+```
+:::
+
+::: {.card title="Score differences before and after adjustment" width=60%}
+Blue shows adjusted scores and orange shows unadjusted scores. Hover over a bar to read the average difference.
+
+```{r}
+#| fig-height: 4.5
+ggplotly(plot3, tooltip = c("x", "y", "fill"))
+```
+:::
+
+## What we found {.flow}
+
+::: {.card title="The average difference is lower in every category"}
+The table shows the counts and averages behind the bars, making the size of each change easier to check.
+
+```{r}
+kable(group_scores, digits = 1,
+  col.names = c("Internet use", "Countries/economies",
+                "Unadjusted difference", "Adjusted difference"))
+```
+
+In the higher-use group, the average falls from 12.3 to 3.3 points. In the middle group, it falls from 24.0 to 16.1 points. Kenya’s difference changes from −16.8 to −23.6 points. The average is lower after adjustment in all three categories.
+:::
+
+::: {.card title="Some individual comparisons change direction"}
+We count countries where the score difference changes from positive to negative or the other way around. This checks whether any individual comparisons change direction even when a category average stays positive.
+
+```{r}
+sign_changes <- analysis |>
+  summarize(
+    daily_to_never = sum(score_difference > 0 & adjusted_difference < 0),
+    never_to_daily = sum(score_difference < 0 & adjusted_difference > 0)
+  )
+```
+
+`r sign_changes$daily_to_never` countries or economies change from a higher daily-group score to a higher never-group score after adjustment. `r sign_changes$never_to_daily` change the other way. Looking only at the category averages would miss these changes.
+:::
+
+# Conclusion {scrolling=true}
+
+## Our findings {.flow}
+
+::: {.card title="What we learned"}
+Daily AI users have the higher adjusted science-score average in 48 of 78 countries and economies, or 61.5%. The never-or-almost-never group has the higher average in the other 30. Our first question therefore has a mixed answer, with the daily group higher in more places.
+
+National internet use does not show a clear pattern with the adjusted score difference in the scatterplot. Countries with high internet use appear on both sides of zero. Accounting for socioeconomic background makes a larger difference in our comparisons: the average daily-minus-never difference falls from 14.5 to 5.7 points. It falls in every internet category, and 10 country-level differences change from positive to negative.
+
+Our sample leaves out 13 original populations and mainly covers places with higher internet use. It overrepresents those settings, although we cannot tell whether this makes the average score difference too high or too low. The scores compare different groups at one assessment, so they do not show how a student’s learning changes after using AI. To study our original question about reliance, we would want to follow students over time and compare their later independent work with their earlier achievement.
+:::
+
+::: {.card title="How we used the peer feedback"}
+AH-7 suggested comparing scores for students who use AI with those who do not. We used that feedback in our daily-versus-never comparison.
+
+AH-1 suggested another dataset and a before-and-after comparison. We used the World Bank data already included in Join Data to add internet context and compared the full OECD score sample with the joined sample. We did not add a third dataset. Comparable school-resource data would be useful for a later version.
+:::
+
+## Further study {.flow}
+
+::: {.card title="Possible follow-up questions"}
+The frequency question tells us how often students say they use AI, but not what they do with its answers. A follow-up could ask whether students use it for explanations, feedback, or complete solutions, then compare their later work.
+
+We would also like to compare student-level internet access instead of using the national percentage. This would connect the access measure more closely to the students whose scores are being compared.
+:::
+
+# Group and Coding Notes {scrolling=true}
+
+## Our group {.flow}
+
+::: {.card title="Group information"}
+Our group is interested in how students use AI for learning. The authors are Mohamed Nasir, Ibrahiim Muhamud, Salah Kassim, and Hafid Hassan. We are in INFO 201 at the University of Washington, lab section AH, with TA Randy Xia.
+
+| Member | Affiliation | UW email from the prior project |
+|---|---|---|
+| Mohamed Nasir | University of Washington | [mnasir3@uw.edu](mailto:mnasir3@uw.edu) |
+| Ibrahiim Muhamud | University of Washington | [ibramuha@uw.edu](mailto:ibramuha@uw.edu) |
+| Salah Kassim | University of Washington | [salahk@uw.edu](mailto:salahk@uw.edu) |
+| Hafid Hassan | University of Washington | [hafid11@uw.edu](mailto:hafid11@uw.edu) |
+
+:::
+
+::: {.card title="Main R steps"}
+`filter()` selects the analysis rows, `mutate()` creates score differences, and `summarize()` calculates averages. We use `arrange()` to order summaries and `pivot_longer()` to prepare the grouped chart. `left_join()` connects the sources; `select()`, `group_by()`, and `count()` help organize them.
+
+Our intermediate tool is `case_when()`. It makes the comparison labels and internet categories. Data Context explains why we use those categories and the alternative of keeping the original percentages.
+:::
+
+## Additional tools {.flow}
+
+::: {.card title="Reading and preparing the data"}
+The following notes explain the file-handling and formatting tools used alongside the analysis. The links are the documentation used to work with them.
+
+`read_csv()` reads the saved files. In the separate preparation script, `readxl::read_excel()` selects the correct sheet and cells from the OECD workbook, which a CSV reader cannot do. The import uses our earlier Join Data code and the [readxl documentation](https://readxl.tidyverse.org/reference/read_excel.html). `transmute()` keeps and renames the selected columns, `as.numeric()` converts the scores from text, and `paste0()` supplies temporary column names; the syntax follows the [dplyr reference](https://dplyr.tidyverse.org/reference/mutate.html).
+
+`sub()` removes a trailing star from matching names, while `factor()` orders the internet categories. These solve the name and display-order problems before the data are joined or plotted. Their use follows the R documentation for [text replacement](https://stat.ethz.ch/R-manual/R-devel/library/base/html/sub.html) and [factors](https://stat.ethz.ch/R-manual/R-devel/library/base/html/factor.html). `transmute()` also limits the exclusion table to names and missing-value flags.
+
+`mean()`, `sum()`, `n()`, `nrow()`, `round()`, `is.na()`, and `desc()` calculate averages and counts, identify missing values, and order or round the results. The preparation script uses `stopifnot()` and `anyDuplicated()` to check the source rows. These helpers follow the [R documentation](https://stat.ethz.ch/R-manuals/r-devel.html). The pipe `|>` connects steps; `$` and brackets select values; `c()` groups values; and `!`, `&`, and `|` combine conditions.
+:::
+
+::: {.card title="Charts and layout"}
+`ggplotly()` adds hover, zoom, and legend controls, allowing readers to inspect countries in the scatterplot. Its use follows the [Plotly guide](https://plotly.com/ggplot2/getting-started/). The [ggplot2 reference](https://ggplot2.tidyverse.org/reference/) explains `aes()`, `geom_col()`, `geom_point()`, `geom_hline()`, and `labs()`. We also use `theme_minimal()`, `theme()`, `scale_fill_manual()`, and `scale_x_discrete()` for readable colors and labels.
+
+The short rule in `assets/readability.css` lets each scrolling row fit its content. It avoids leaving large gaps above the charts and follows the [CSS grid reference](https://developer.mozilla.org/en-US/docs/Web/CSS/grid-template-rows).
+
+`knitr::kable()` formats the small summary tables so the counts and averages are easier to check than console output. Its syntax follows the [kable guide](https://bookdown.org/yihui/rmarkdown-cookbook/kable.html).
+
+The dashboard layout follows the local INFO 201 example and the [Quarto layout guide](https://quarto.org/docs/dashboards/layout.html). Page headings and titled cards separate the questions, and the introduction uses 65%/35% row heights. The Cosmo theme supplies the styling. `echo: true` and `code-fold: false` show the code, while `embed-resources: true` puts the chart libraries and diagram inside the HTML. Inline R places calculated results in the text.
+:::
+
+::: {.card title="Save the results"}
+We save the joined data and summaries so readers can check the results. `write_csv()` exports them using the [readr syntax](https://readr.tidyverse.org/reference/write_delim.html). `sessionInfo()` records the package versions used for the render, following the [R reference](https://stat.ethz.ch/R-manual/R-devel/library/utils/html/sessionInfo.html).
+
+```{r}
+write_csv(joined, "data/joined_data.csv")
+write_csv(analysis, "data/analysis_data.csv")
+write_csv(excluded, "data/excluded_populations.csv")
+write_csv(score_counts, "data/question1_counts.csv")
+write_csv(group_scores, "data/internet_group_summary.csv")
+sessionInfo()
+```
+:::
+
+::: {.card title="Project files"}
+The QMD, rendered HTML, and data files are in our [GitHub repository](https://github.com/ibrahiimmuhamud/info201-ai-learning-dashboard). To render the source again, keep the `data` and `assets` folders beside the QMD.
+
+This final version uses Plotly for all three charts. You can hover to inspect values, zoom into the scatterplot, and click the grouped chart’s legend to compare the two score types.
+:::
